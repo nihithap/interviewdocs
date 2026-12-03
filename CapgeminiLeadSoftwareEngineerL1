@@ -1,0 +1,258 @@
+
+1. BeanFactory vs. ApplicationContext
+
+Both are Spring IoC (Inversion of Control) containers used to manage beans, but ApplicationContext is a superset of BeanFactory with enterprise features.
+
+Feature	BeanFactory	ApplicationContext
+Instantiation	Lazy loading (creates beans only when getBean() is called) ||	Eager loading (creates singleton beans at startup, catching config errors early).
+Annotations	Does not support annotations like @Autowired out of the box ||	Full support for annotation-based dependency injection.
+Enterprise Features	Basic DI only.	Supports Internationalization (i18n) || Event Publication, and AOP integration.
+Use Case	Lightweight apps with strict memory limits (e.g., mobile/IoT) ||	Standard enterprise Spring and Spring Boot applications.
+
+
+2. What is BeanPostProcessor?
+
+BeanPostProcessor is a Spring interface that lets you intercept and modify bean instances before and after their initialization callbacks (like @PostConstruct or afterPropertiesSet()).
+• Key Methods:
+	• postProcessBeforeInitialization(Object bean, String beanName): Runs before initialization methods.
+	• postProcessAfterInitialization(Object bean, String beanName): Runs after initialization methods.
+• Real-World Use Case: Spring uses it internally to process annotations (like @Autowired) and to wrap beans in dynamic proxies for AOP or @Transactional.
+
+3. Spring Boot Lifecycle
+
+The lifecycle covers both Application Startup and Individual Bean Lifecycle:
+Application Startup:
+1. SpringApplication.run() starts and creates the ApplicationContext.
+2. Environment Preparation: Loads application.properties/yml and active profiles.
+3. Auto-Configuration: Evaluates @EnableAutoConfiguration and @Conditional annotations to register required beans.
+4. Bean Creation & Embedded Server: Instantiates singletons and starts the embedded server (e.g., Tomcat).
+5. Runners Execute: Calls ApplicationRunner and CommandLineRunner beans.
+Bean Lifecycle (Inside the Container):
+Instantiation \(\rightarrow \) Populate Properties (DI) \(\rightarrow \) Aware interfaces (BeanNameAware, etc.) \(\rightarrow \) BeanPostProcessor (Before) \(\rightarrow \) @PostConstruct / InitializingBean \(\rightarrow \) BeanPostProcessor (After) \(\rightarrow \) Ready for Use \(\rightarrow \) @PreDestroy / DisposableBean on shutdown.
+
+4. Explain AOP (Aspect-Oriented Programming) Concepts
+
+AOP separates cross-cutting concerns (logging, security, transaction management) from core business logic so code stays clean and modular.
+• Aspect: The module containing the cross-cutting logic (e.g., a class annotated with @Aspect).
+• Join Point: A point during program execution where an aspect can be plugged in (in Spring AOP, this is always a method execution).
+• Advice: The actual action taken at a join point (@Before, @After, @AfterReturning, @AfterThrowing, @Around).
+• Pointcut: An expression that matches specific join points to decide where an advice should run (e.g., execution(* com.app.service.*.*(..))).
+• Weaving: Linking aspects with target objects to create a proxied object (Spring does this at runtime using JDK Dynamic Proxies or CGLIB).
+
+5. AWS ECS vs. EKS
+
+Both run Docker containers on AWS, differing mainly in orchestration engine and operational complexity.
+
+Feature	AWS ECS (Elastic Container Service)	AWS EKS (Elastic Kubernetes Service)
+Orchestrator	Proprietary AWS orchestrator.	Open-source Kubernetes.
+Setup & Complexity	Simple, fast setup; deeply integrated with AWS services (ALB, IAM, CloudWatch).	Steeper learning curve; requires managing Kubernetes concepts (Pods, Ingress, Helm).
+Portability	Tightly coupled to AWS (vendor lock-in).	High portability across multi-cloud or on-premise Kubernetes clusters.
+Cost	No control plane fee (you only pay for EC2/Fargate compute).	Charges $0.10/hour per cluster control plane + compute costs.
+
+
+6. What is AWS API Gateway?
+
+AWS API Gateway is a fully managed service that acts as a "front door" for applications to access backend data, business logic, or microservices (like AWS Lambda, ECS, or EC2).
+• Core Capabilities:
+	• Routing & Protocol Translation: Supports REST, HTTP, and WebSocket APIs.
+	• Security: Handles authentication and authorization via IAM, Amazon Cognito, or custom Lambda Authorizers.
+	• Traffic Management: Provides throttling, rate limiting, and API keys to protect backends from spikes.
+	• Caching & Monitoring: Caches responses to reduce backend load and integrates with CloudWatch for metrics/logging.
+
+7. CPU Utilization Exceeds 100% in AWS: Find, Analyze, and Fix
+
+(Note: On multi-core EC2 instances or containers, CPU can exceed 100% if a process uses multiple vCPUs—e.g., 200% on a 2-vCPU machine—or hit 100% saturation).
+1. Find (Detection):
+	• Check Amazon CloudWatch metrics (CPUUtilization) and Alarms.
+	• Enable CloudWatch Enhanced Monitoring or Container Insights (for ECS/EKS) to get process-level visibility.
+2. Analyze (Root Cause):
+	• SSH/Session Manager into the instance and run top, htop, or pidstat to find the culprit Process ID (PID).
+	• For Java apps, take a Thread Dump (jstack <pid>) to spot infinite loops, thread contention, or runaway threads, and check GC logs (excessive Garbage Collection spikes CPU).
+	• Check ALB Access Logs or AWS X-Ray to see if a sudden traffic surge or slow downstream database query is causing thread pile-up.
+3. Fix (Resolution & Prevention):
+	• Immediate: Restart the unhealthy container/instance or scale out horizontally.
+	• Short-Term: Configure Auto Scaling Groups (ASG) with Target Tracking policies (e.g., scale out when average CPU hits 70%) and upgrade instance types if vertical scaling is needed.
+	• Long-Term: Fix code bottlenecks (e.g., unindexed DB queries, infinite loops, or unoptimized loops) identified in the thread/heap dumps.
+
+8. How ConcurrentHashMap Works Internally (Java 8+)
+
+ConcurrentHashMap provides thread-safe, high-concurrency map operations without locking the entire map.
+• Data Structure: Uses an array of Node buckets (Node<K,V>[]), similar to HashMap. When collisions exceed a threshold (TREEIFY_THRESHOLD = 8), the linked list converts into a balanced Red-Black Tree (TreeBin) for \(O(\log n)\) lookup.
+• Locking Mechanism (Java 8+): Replaced Java 7's Segment locks with finer-grained locking:
+	• Reads (get()): Completely lock-free using volatile variables for memory visibility.
+	• Writes (put()): If a bucket is empty, it inserts the node using lock-free CAS (Compare-And-Swap) operations. If a collision occurs, it locks only the first node (head) of that specific bucket using a synchronized block.
+• Size Calculation: Uses a distributed counter (CounterCell[] / LongAdder approach) so multiple threads updating different buckets don't contend on a single size variable.
+
+9. How Do You Handle Memory Leaks and OutOfMemoryError (OOM)?
+
+1. Capture Diagnostics:
+	• Start the JVM with -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/path/to/dump.hprof so a heap dump is automatically saved when an OOM happens.
+	• Enable GC logs (-Xlog:gc*) to monitor memory reclamation patterns.
+2. Analyze the Heap Dump:
+	• Open the .hprof file in Eclipse MAT (Memory Analyzer Tool) or VisualVM.
+	• Check the Dominator Tree and Leak Suspects Report to find objects retaining the largest amount of memory and trace their GC Roots.
+3. Common Causes & Fixes:
+	• Unbounded Caches / Static Collections: Replace static HashMaps with bounded caches (like Caffeine or Guava) using size limits and TTL eviction.
+	• Unclosed Resources: Ensure DB connections, InputStreams, and HTTP clients use try-with-resources.
+	• ThreadLocal Leaks: Always call ThreadLocal.remove() in a finally block, especially when using thread pools.
+	• Under-allocated Heap: If there is no leak and traffic genuinely grew, increase -Xmx (max heap size) appropriately.
+
+10. Sort {0, 2, 1, 0, 1, 0, 2, 0, 1} Using Swap Only (No for Loops, No if Conditions)
+
+This is the Dutch National Flag problem (3-way partitioning), adapted to avoid for loops and if statements by using while loops and switch statements (or ternary operators).
+java
+public class SortZeroOneTwo {
+    public static void main(String[] args) {
+        int[] arr = {0, 2, 1, 0, 1, 0, 2, 0, 1};
+        sortColors(arr);
+        
+        System.out.println(java.util.Arrays.toString(arr));
+    }
+
+    public static void sortColors(int[] arr) {
+        int low = 0;
+        int mid = 0;
+        int high = arr.length - 1;
+
+        // Uses 'while' instead of 'for', and 'switch' instead of 'if'
+        while (mid <= high) {
+            switch (arr[mid]) {
+                case 0:
+                    swap(arr, low++, mid++);
+                    break;
+                case 1:
+                    mid++;
+                    break;
+                case 2:
+                    swap(arr, mid, high--);
+                    break;
+            }
+        }
+    }
+
+    private static void swap(int[] arr, int i, int j) {
+        int temp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = temp;
+    }
+}
+Use code with caution.
+• Time Complexity: \(O(n)\) (single pass)
+• Space Complexity: \(O(1)\) (in-place swaps only)
+Would you like to review any of these topics in deeper detail—such as follow-up scenario questions a lead interviewer might ask, or alternative ways to solve the coding problem (e.g., using recursion without any loops at all)?
+
+alternative ways to solve the coding problem
+
+Here are three alternative ways to sort int[] arr = {0, 2, 1, 0, 1, 0, 2, 0, 1} using swaps only, while strictly avoiding for loops and if statements.
+
+Approach 1: Pure Recursion (Zero Loops, Zero if Statements)
+
+If the interviewer considers while loops too close to for loops, you can replace all loops with recursion and handle branching via switch.
+java
+import java.util.Arrays;
+
+public class RecursiveSort {
+    public static void main(String[] args) {
+        int[] arr = {0, 2, 1, 0, 1, 0, 2, 0, 1};
+        sort(arr, 0, 0, arr.length - 1);
+        System.out.println(Arrays.toString(arr));
+    }
+
+    public static void sort(int[] arr, int low, int mid, int high) {
+        // Base case check without 'if': use boolean comparison in switch or ternary
+        switch (Boolean.compare(mid <= high, true)) {
+            case 0: // mid <= high is true
+                switch (arr[mid]) {
+                    case 0:
+                        swap(arr, low, mid);
+                        sort(arr, low + 1, mid + 1, high);
+                        break;
+                    case 1:
+                        sort(arr, low, mid + 1, high);
+                        break;
+                    case 2:
+                        swap(arr, mid, high);
+                        sort(arr, low, mid, high - 1);
+                        break;
+                }
+                break;
+            default: // mid > high (base case reached)
+                return;
+        }
+    }
+
+    private static void swap(int[] arr, int i, int j) {
+        int temp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = temp;
+    }
+}
+Use code with caution.
+• Pros: Completely eliminates every type of loop (for, while, do-while).
+• Cons: Uses \(O(n)\) call stack space instead of \(O(1)\).
+
+Approach 2: Ternary Operator + while Loop (Zero switch and Zero if)
+
+If the interviewer also dislikes switch statements, you can use nested ternary operators (? :) with Runnable lambdas or helper methods inside a while loop.
+java
+import java.util.Arrays;
+
+public class TernarySort {
+    public static void main(String[] args) {
+        int[] arr = {0, 2, 1, 0, 1, 0, 2, 0, 1};
+        int low = 0, mid = 0, high = arr.length - 1;
+
+        while (mid <= high) {
+            int dummy = (arr[mid] == 0) ? swapAndReturn(arr, low++, mid++)
+                      : (arr[mid] == 1) ? mid++
+                      : swapAndReturn(arr, mid, high--);
+        }
+
+        System.out.println(Arrays.toString(arr));
+    }
+
+    private static int swapAndReturn(int[] arr, int i, int j) {
+        int temp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = temp;
+        return 0;
+    }
+}
+Use code with caution.
+• Pros: Very concise; strictly uses while and ternary expressions without if or switch.
+• Cons: Slightly less readable due to assigning a dummy variable to evaluate expressions.
+
+Approach 3: Jump Table / Functional Array (Runnable[]) — Branchless Logic
+
+In a lead-level interview, demonstrating a branchless lookup table (using the array values 0, 1, and 2 directly as indices into an array of actions) shows deep understanding of clean design.
+java
+import java.util.Arrays;
+
+public class JumpTableSort {
+    public static void main(String[] args) {
+        int[] arr = {0, 2, 1, 0, 1, 0, 2, 0, 1};
+        int[] pointers = {0, 0, arr.length - 1}; // [0]=low, [1]=mid, [2]=high
+
+        Runnable[] actions = {
+            () -> swap(arr, pointers[0]++, pointers[1]++), // Action for 0
+            () -> pointers[1]++,                           // Action for 1
+            () -> swap(arr, pointers[1], pointers[2]--)    // Action for 2
+        };
+
+        while (pointers[1] <= pointers[2]) {
+            actions[arr[pointers[1]]].run();
+        }
+
+        System.out.println(Arrays.toString(arr));
+    }
+
+    private static void swap(int[] arr, int i, int j) {
+        int temp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = temp;
+    }
+}
+Use code with caution.
+• Pros: Zero conditional branching (if, switch, or ternary) inside the loop; \(O(n)\) time and \(O(1)\) space.
+• Best Interview Pick: Approach 3 (Jump Table) or the original while + switch approach—both run in \(O(1)\) extra space while keeping the code clean and maintainable.
+Would you like to walk through how to explain the time/space trade-offs of these approaches to an interviewer, or practice another common array/Java coding question?
