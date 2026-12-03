@@ -256,3 +256,53 @@ Use code with caution.
 • Pros: Zero conditional branching (if, switch, or ternary) inside the loop; \(O(n)\) time and \(O(1)\) space.
 • Best Interview Pick: Approach 3 (Jump Table) or the original while + switch approach—both run in \(O(1)\) extra space while keeping the code clean and maintainable.
 Would you like to walk through how to explain the time/space trade-offs of these approaches to an interviewer, or practice another common array/Java coding question?
+
+Caching stores frequently accessed data in fast-access memory to reduce latency and database load, while Constructor Injection is a design pattern where a class receives its required dependencies as parameters through its constructor.
+
+1. Caching in Spring (Spring Boot)
+
+Spring provides a Cache Abstraction layer that lets you add caching to methods using simple annotations without rewriting your core business logic.
+• Enabling Caching: Add @EnableCaching to your main application class or configuration class.
+• Key Annotations:
+	• @Cacheable("cacheName"): Checks the cache before running the method. If the result exists, it returns the cached data; otherwise, it runs the method and stores the result.
+	• @CachePut("cacheName"): Always runs the method and updates the cache with the new return value (useful for updates).
+	• @CacheEvict("cacheName"): Removes outdated or deleted data from the cache.
+• Cache Providers: By default, Spring uses a simple in-memory ConcurrentHashMap. For production, you easily plug in external providers like Redis, Caffeine, or Ehcache via application.properties.
+
+2. Caching in AWS
+
+AWS offers caching at multiple layers of your cloud architecture depending on where your bottleneck is:
+
+Service	Cache Type	Best Used For
+Amazon ElastiCache	In-memory key-value store (Redis / Valkey / Memcached)	Database query caching, session storage, and real-time leaderboards.
+Amazon CloudFront	Content Delivery Network (CDN)	Caching static assets (images, videos, CSS, JS) and API responses at edge locations close to users.
+Amazon DynamoDB Accelerator (DAX)	In-memory cache specifically for DynamoDB	Dropping DynamoDB read response times from milliseconds to microseconds with no app logic changes.
+API Gateway Caching	Endpoint response cache	Caching REST API responses to reduce calls made to your backend Lambda functions or EC2 servers.
+
+
+3. Constructor Injection
+
+Constructor Injection is the recommended way to implement Dependency Injection (DI) in Spring. Instead of a class creating its own dependencies using the new keyword, the Spring IoC (Inversion of Control) container passes them in when instantiating the class.
+java
+@Service
+public class OrderService {
+
+    private final PaymentRepository paymentRepository;
+
+    // Spring automatically injects PaymentRepository here
+    // (@Autowired is optional if there is only one constructor)
+    public OrderService(PaymentRepository paymentRepository) {
+        this.paymentRepository = paymentRepository;
+    }
+
+    public void processOrder() {
+        paymentRepository.save();
+    }
+}
+Use code with caution.
+
+Why It Is Preferred Over Field Injection (@Autowired on fields)
+
+• Immutability: You can declare dependencies as final, ensuring they cannot be changed after the object is created.
+• Null Safety: The object cannot be created without its required dependencies, preventing NullPointerException issues at runtime.
+• Easy Unit Testing: You can instantiate the class in plain JUnit tests by passing mock objects directly into the constructor without needing to load the Spring context.
