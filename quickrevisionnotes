@@ -1,0 +1,66 @@
+
+1) How do you design a truly immutable class in Java, and why is immutability helpful in multi-threaded environments or as a Map key?
+"Make the class final, declare all fields private final, initialize them via constructor, omit setters, and perform deep/defensive copies for any mutable fields in both the constructor and getters (or use a record with unmodifiable collections). In multi-threaded code, immutable objects are inherently thread-safe with zero locking overhead and guaranteed safe visibility via final fields. As a Map key, immutability guarantees hashCode() and equals() never change after insertion, preventing lost entries."
+
+2)What is the difference between HashMap and ConcurrentHashMap ?
+"Both use an array of buckets that convert from linked lists to Red-Black trees once bucket size exceeds 8 (and table capacity ≥ 64). The main difference is concurrency control: HashMap is unsynchronized and fail-fast, while ConcurrentHashMap allows lock-free volatile reads, uses CAS when inserting into an empty bucket, and applies synchronized only on the first node of a colliding bucket. Also, ConcurrentHashMap disallows null keys/values and provides weakly consistent iterators instead of fail-fast ones."
+
+3)Given a list of Order objects (id, customerId, amount, status), how would you use Java Streams to get the total amount of COMPLETED orders per customerId ?
+
+Map<Long, Double> totalCompletedByCustomer = orders.stream()
+    .filter(order -> "COMPLETED".equals(order.getStatus()))
+    .collect(Collectors.groupingBy(
+        Order::getCustomerId,
+        Collectors.summingDouble(Order::getAmount)
+    ));
+
+                (or)
+Map<Long, BigDecimal> totalCompletedByCustomer = orders.stream()
+    .filter(order -> OrderStatus.COMPLETED.equals(order.getStatus()))
+    .collect(Collectors.groupingBy(
+        Order::getCustomerId,
+        Collectors.reducing(BigDecimal.ZERO, Order::getAmount, BigDecimal::add)
+    ));
+
+4) When should you create a custom checked exception versus an unchecked (RuntimeException) exception in a service layer?
+"In a Spring service layer, I default to custom unchecked (RuntimeException) exceptions—such as OrderNotFoundException or InsufficientBalanceException—because most service errors represent business rule violations or unrecoverable failures that should automatically roll back @Transactional methods and bubble up to a global @RestControllerAdvice handler without cluttering method signatures. I only create a custom checked exception when the immediate caller is realistically expected to recover on the spot—for example, catching a PrimaryGatewayUnavailableException to fall back to a secondary payment provider."
+
+5) Compare constructor injection and field injection in Spring. Why do most teams prefer constructor injection?
+"Constructor injection is preferred because it allows dependencies to be marked private final, ensuring immutability and thread-safe initialization, and guarantees a bean is never created in a partially initialized state that causes NullPointerException. It also makes unit testing trivial with plain new and mocks without needing Spring or reflection, surfaces Single Responsibility violations when a constructor grows too large, and catches circular dependencies immediately at startup."
+
+6) What happens when a @Transactional method in a Spring service calls another @Transactional method inside the same class (this.helperMethod())? Why does that happen, and how do you solve it?
+"In Spring, @Transactional works through AOP proxies that wrap the bean at startup. When an external class calls a method on that bean, the request passes through the Spring proxy, which opens and manages the transaction. However, if a method inside the class calls another @Transactional method on this, it invokes the target object directly and bypasses the proxy completely.
+Because the proxy is bypassed, the inner method's @Transactional settings are ignored. For example, if the outer method isn't transactional, no transaction starts at all; or if the inner method uses REQUIRES_NEW, it won't start a separate transaction and will instead run inside the outer one—which can cause unexpected rollbacks or inconsistent data.
+The cleanest way to fix this is to extract the inner method into a separate Spring service bean so that calling it goes through its proxy. If moving it to another class doesn't make sense, I can either use TransactionTemplate for programmatic transaction control inside the same class, or inject a @Lazy self-reference of the bean and invoke the method through self."
+
+7) What is the N+1 query problem in Hibernate/JPA, how can you spot it, and what are two practical ways to fix it?
+"The N+1 query problem happens when an application executes 1 query to fetch N parent entities—for example, 50 orders—and then triggers N additional queries to load a lazy-loaded child association for each parent, resulting in N+1 total database round-trips.
+I typically spot it by enabling SQL logging (org.hibernate.SQL=DEBUG) or Hibernate statistics in dev, or by inspecting query counts and spans in APM tools or P6Spy during integration tests.
+Two practical ways to fix it are:
+1. JOIN FETCH or @EntityGraph: Explicitly tell JPA to fetch the parent and required child association together in a single SQL JOIN query for that specific use case.*
+@BatchSize (or hibernate.default_batch_fetch_size): Instead of N individual queries, Hibernate groups lazy loads into IN (?, ?, ...) clauses—turning 50 child queries into just 1 or 2 batched queries, which is especially useful when paginating collections where JOIN FETCH can cause in-memory pagination."*
+
+8) How do you structure pagination, sorting, and error responses for a REST endpoint (GET /api/v1/tasks) so a frontend client can handle loading, empty states, and validation errors cleanly?
+"For GET /api/v1/tasks, I accept standard query params like ?page=0&size=20&sort=dueDate,asc bound to Spring's Pageable, with a configured max page size cap and a whitelist of allowed sort fields.
+For the response, I map Page<Task> into a stable DTO wrapper containing content alongside metadata like page, size, totalElements, totalPages, and hasNext. If there are no matching tasks, the API returns 200 OK with an empty content: [] array—never a 404—so the frontend can cleanly render an empty-state component while using request status flags (isLoading/isFetching) for skeletons or spinners.
+For invalid inputs like negative page numbers or unsupported sort fields, a global @RestControllerAdvice returns a 400 Bad Request using RFC 9457 ProblemDetail with field-level error details so the UI can display actionable validation feedback."
+
+9) How do you handle race conditions or stale responses when a user types quickly into a search box that triggers backend API calls?
+"I solve this in two layers because debouncing alone reduces request volume, but doesn't stop an older slow response from arriving after a newer fast one.
+First, I debounce the input by ~300ms so we only call the backend once the user pauses typing.
+Second, I cancel or ignore stale in-flight requests. In React, I pass an AbortController signal into fetch or axios inside useEffect and call controller.abort() in the cleanup function whenever the search term changes (or use React Query, which handles cancellation and caching by query key automatically). In Angular, I chain debounceTime(300), distinctUntilChanged(), and switchMap() on valueChanges, which automatically cancels any previous pending HTTP request as soon as a new term emits."
+
+10)A frontend app on http://localhost:5173 calls a Spring Boot backend on http://localhost:8080 and gets blocked by CORS, or fails with 401/403—what causes each and how do you fix them?
+1. CORS happens because localhost:5173 and localhost:8080 have different ports, so the browser sends a preflight OPTIONS request and blocks the call unless the backend explicitly allows that origin. In Spring Security, I enable .cors() directly in the SecurityFilterChain and configure a CorsConfigurationSource allowing http://localhost:5173, required methods/headers, and allowCredentials(true) if using cookies—making sure CORS runs before Spring Security's auth filters so OPTIONS preflights aren't rejected.
+2. 401 Unauthorized means the request isn't authenticated—either the Authorization: Bearer <token> header or session cookie wasn't sent, or the JWT expired. On the frontend, I attach the token (or withCredentials: true) in an HTTP interceptor and trigger a refresh-token flow on 401; on the backend, I verify public endpoints are marked .permitAll() and check the JWT validation filter.
+3. 403 Forbidden means the user is authenticated, but either lacks the required role/authority (@PreAuthorize / hasRole) or Spring Security's CSRF protection rejected a POST/PUT/DELETE request. For a stateless JWT API, I disable CSRF in Spring Security and verify role prefixing (ROLE_); for cookie-based auth, I ensure the frontend sends back the X-XSRF-TOKEN header."
+
+11)
+"Since this regression appeared right after a release, I treat it like a funnel from the browser down to the database so I isolate which layer is slow before diving into code.
+First, I start in Chrome DevTools on the Network and Performance tabs. I look at the waterfall to see whether the 6 seconds is spent downloading or executing a bloated JavaScript bundle—like an unoptimized chart library or an accidental infinite re-render loop—or if the browser is stuck waiting on backend APIs. If the frontend is firing multiple sequential API calls instead of parallelizing them, that's an immediate client-side win.
+Second, if the Network tab shows a single API call with a high Time to First Byte (TTFB)—say GET /api/v1/dashboard taking 5.8 seconds—I immediately inspect the release git diff alongside our APM traces (like OpenTelemetry or Datadog) and Spring Boot logs. That pinpoints whether the time is spent in a slow external downstream service, a broken cache key causing Redis misses, HikariCP connection pool timeouts, or database queries.
+Third, I check the database layer. A very common post-release culprit is a newly introduced N+1 query from a lazy-loaded JPA entity or a new filter/sort column without an index. I inspect Hibernate query counts or grab the slowest SQL statement from logs and run EXPLAIN ANALYZE to check for sequential table scans or lock contention.Once I identify the exact bottleneck—whether that's code-splitting a heavy UI component, fixing an N+1 query with @EntityGraph, or adding a composite index—I verify the fix in staging under realistic data volume before rolling out a patch or reverting the offending commit."
+
+12)What is the contract between equals() and hashCode() in Java, and what goes wrong if you override equals() without overriding hashCode() when storing objects in a HashSet or HashMap?
+"The equals() and hashCode() contract states that if two objects are equal according to equals(), they must return the exact same hashCode(). The reverse isn't required—two unequal objects can share the same hash code, which is simply a hash collision.
+If you override equals() without overriding hashCode(), two logically equal objects inherit Object's default hashCode() and produce different hash values. Because HashMap and HashSet use hashCode() first to pick a bucket before calling equals(), putting new User(1) into a HashSet and checking contains(new User(1)) will look in the wrong bucket and return false—or allow duplicate entries into the set."
