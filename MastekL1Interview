@@ -1,0 +1,107 @@
+1. Which Java 8 features do you know and actively use in production?
+"Beyond Lambdas and the Stream API, I heavily rely on Optional to explicitly model nullable return types and eliminate NullPointerExceptions, Functional Interfaces and Method References (::) for clean strategy patterns, CompletableFuture for asynchronous non-blocking pipelines, default and static methods in interfaces to evolve APIs without breaking existing implementations, and the immutable, thread-safe java.time API (Instant, LocalDateTime, ZonedDateTime) to replace the broken, mutable java.util.Date class."
+
+2. How can we use Streams, and what happens under the hood when you chain operations?
+"A Stream is a declarative pipeline built on top of a Spliterator that processes data without mutating the underlying collection. It consists of a source, zero or more lazy intermediate operations like .filter() and .map(), and one terminal operation like .collect() or .findFirst(). Under the hood, intermediate operations do nothing until the terminal operation triggers execution. The JVM optimizes this using loop fusion—combining multiple intermediate steps into a single pass—and short-circuiting, meaning operations like findFirst() stop processing the moment a match is found. I also avoid .parallelStream() for blocking I/O like database or HTTP calls because it uses the JVM-wide common ForkJoinPool and can starve threads across the entire microservice."
+
+3. How does a Lambda look, and how does the JVM execute it?
+"A lambda expression is an anonymous function written as (parameters) -> { body }, for example: users.stream().filter(u -> u.isActive()).map(User::getEmail).toList(). Under the hood, the Java compiler does not turn lambdas into anonymous inner classes, which would bloat .class files and Metaspace memory. Instead, it emits an invokedynamic bytecode instruction, and at runtime LambdaMetafactory dynamically links the lambda body to the target functional interface—making it much faster and more memory-efficient."
+
+4. "What functional interfaces do you know?"
+"A functional interface has exactly one abstract method and is annotated with @FunctionalInterface so the compiler enforces that rule. The four core built-in ones in java.util.function are:
+1. Predicate<T>: takes T and returns a boolean—used in .filter().
+2. Function<T, R>: transforms T into R—used in .map().
+3. Consumer<T>: accepts T and returns void—used in .forEach().
+4. Supplier<T>: takes no arguments and returns T—used in lazy evaluation like Optional.orElseGet()."
+
+5. What is the need for immutable and mutable classes?
+
+"In multi-threaded microservices, immutable objects like String, Integer, and Java records give us inherent thread safety without needing synchronized locks or defensive locking. Under the Java Memory Model, final fields guarantee safe publication across threads without race conditions, and their hash codes never change, making them safe as HashMap keys. Mutable objects, like StringBuilder or JPA @Entity classes, are needed when an object's state changes frequently in a single-threaded scope, avoiding the memory allocation and Garbage Collection overhead of creating a brand-new object on every small update."
+
+6. How do you create an immutable class from scratch?
+"To make a class strictly immutable in Java, I follow five rules:
+1. Mark the class final so no subclass can override its behavior and break immutability.
+2. Make all fields private and final.
+3. Remove all setter methods.
+4. Initialize all fields inside the constructor, performing defensive deep copies for any mutable inputs like Date or List.
+5. In getter methods, return defensive copies or Collections.unmodifiableList() rather than exposing internal mutable references directly."
+
+7. Which Spring annotations do you know and how do they differ?
+"I organize them by layer and lifecycle:
+• Stereotypes: @Component is the generic base; @Service marks business logic; @Repository marks the persistence layer and automatically translates low-level JDBC/JPA exceptions into Spring's DataAccessException; @RestController combines @Controller and @ResponseBody.
+• Configuration & Wiring: @SpringBootApplication, @Configuration, @Bean, @Qualifier, @Primary, and @ConfigurationProperties.
+• Web & Cross-Cutting: @RequestMapping, @RequestBody, @PathVariable, @Valid, @RestControllerAdvice for global exception handling, @Transactional for declarative transaction boundaries, and @Async for background thread execution."
+
+8. How do you create beans in Spring?
+"There are three main ways:
+1. Component Scanning: Annotating our own classes with @Component, @Service, or @Repository so Spring detects and instantiates them during startup.
+2. Java Config (@Bean): Creating a @Configuration class and annotating factory methods with @Bean—this is essential when instantiating third-party library classes like ObjectMapper or S3Client where we can't edit the source code. Notably, @Configuration uses CGLIB proxying so calling one @Bean method from another returns the same singleton instance.
+3. Programmatic Registration: Implementing BeanDefinitionRegistryPostProcessor or using Spring's BeanRegistrar when beans need to be registered dynamically based on runtime conditions."
+
+9. How do you inject application properties other than using @Value?
+"The cleanest, production-grade approach is @ConfigurationProperties(prefix = "app.payment") bound to a Java record or POJO. Unlike @Value, which scatters magic strings across classes and fails late, @ConfigurationProperties groups related configs hierarchically, gives full type-safety, and pairs with @Validated and Jakarta validation annotations like @NotBlank or @Min so the microservice fails fast on startup if a property is missing or malformed. Alternatively, for dynamic key lookups, I can inject Spring's Environment bean and call env.getProperty()."
+
+10. Do you know about externalized configurations?
+"Yes—externalized configuration keeps environment-specific settings out of the compiled JAR so we can promote the exact same immutable Docker image across Dev, QA, and Production. Spring Boot resolves properties using a strict precedence hierarchy: command-line arguments override OS environment variables, which override external application-{profile}.yml files mounted via Kubernetes ConfigMaps/Secrets, which override internal classpath properties. In cloud microservices, we also integrate AWS Secrets Manager / Parameter Store or Spring Cloud Config so sensitive credentials rotate without rebuilding code."
+
+11. How do you handle API versioning?"
+"API versioning allows us to introduce breaking schema changes without disrupting existing consumers. The four standard strategies are:
+1. URI Path Versioning (/api/v1/users): My default choice for external APIs because it is explicit, easy to route at the API Gateway, and browser/CDN cache-friendly.
+2. Custom Request Header (X-API-Version: 1): Keeps URIs clean and RESTful.
+3. Media Type / Accept Header (Accept: application/vnd.medtek.v1+json): Best for strict content negotiation.
+4. Query Parameter (/api/users?version=1): Useful for quick internal testing, though harder to cache cleanly."
+
+12. How do you validate errors from a request—for example, I only want role to accept HR or DEPARTMENT?
+The cleanest, type-safe way is to define role as a Java Enum (public enum Role { HR, DEPARTMENT }) in the request DTO rather than a String. When a client sends any other value, Jackson fails deserialization before the controller method even runs, throwing an HttpMessageNotReadableException. I catch that exception in a global @RestControllerAdvice and return a standardized 400 Bad Request payload explaining the valid options. If the field must remain a String, I annotate it with @Pattern(regexp = "^(HR|DEPARTMENT)$") alongside @Valid on the @RequestBody, or write a custom @ConstraintValidator if the allowed roles are loaded dynamically from a database.
+
+13. How do you ensure service-to-service communication other than RestTemplate? Do you know WebClient?
+"Yes. RestTemplate is in maintenance mode because it relies on blocking thread-per-request I/O—if a downstream service hangs, it ties up Tomcat's 200-thread pool and can crash the calling service. Instead, I use:
+• WebClient: Spring's reactive, non-blocking HTTP client built on Netty's event loop, capable of handling thousands of concurrent requests with a small number of threads.
+• RestClient: Introduced in Spring Boot 3.2+ as the modern, fluent synchronous replacement for RestTemplate, which pairs exceptionally well with Java 21+ Virtual Threads.
+• Declarative HTTP Interfaces (@HttpExchange) / OpenFeign: Removes boilerplate by letting us define a Java interface that Spring proxies into HTTP calls.
+• gRPC: Used when we need ultra-low latency binary communication over HTTP/2 using Protocol Buffers."
+
+14. What if one service is down—what errors will you get from that service, and how do you handle it?
+"Depending on where the failure occurs, we get different exceptions and status codes: if the host or port is unreachable, the client throws a ConnectException (Connection Refused) or UnknownHostException; if the service accepts the connection but stalls, we hit a ReadTimeoutException / SocketTimeoutException; and if an API Gateway or Load Balancer sits in front, it returns HTTP 502 Bad Gateway, 503 Service Unavailable, or 504 Gateway Timeout. To prevent a cascading failure across our microservices, I wrap outbound calls with Resilience4j—configuring strict connection/read timeouts, a Circuit Breaker that fails fast to a fallback method once failures exceed a threshold, and retries with exponential backoff."
+
+15. What is the difference between synchronous and asynchronous communication?
+In synchronous communication (like REST or gRPC), the caller sends a request and blocks—or waits—until the receiver responds. Both services are tightly coupled in time, meaning the caller's latency and availability directly depend on the downstream service. In asynchronous communication (like Kafka or SQS), the producer emits an event to a broker and immediately continues without waiting for processing to finish. This decouples services temporally, absorbs traffic spikes smoothly via backpressure, and provides higher availability at the cost of eventual consistency.
+
+16. How do you implement asynchronous communication between services using REST?
+There are two levels to this:
+1. Client-Side Async: Using WebClient (returning Mono/Flux) or annotating a client wrapper method with @Async returning a CompletableFuture so the calling thread doesn't block while waiting for the HTTP response.
+2. Protocol-Level Async (202 Accepted Pattern): When Service B needs to run a long-running job, Service A sends a POST request, and Service B immediately validates the payload, queues the job internally, and returns HTTP 202 Accepted with a jobId and a Location header. Service A then either polls a GET /jobs/{jobId} status endpoint or receives a Webhook callback from Service B once processing completes.
+
+17. What HTTP status codes do you know?
+I group them by how clients and API gateways react to them:
+• 2xx Success: 200 OK, 201 Created (after a POST creates a resource), 202 Accepted (async job queued), and 204 No Content (successful DELETE or PUT with no response body).
+• 4xx Client Errors (Do not retry blindly): 400 Bad Request (validation failure), 401 Unauthorized (missing or expired token), 403 Forbidden (authenticated user lacks role permissions), 404 Not Found, 409 Conflict (optimistic locking or duplicate record), and 429 Too Many Requests (rate limit exceeded).
+• 5xx Server Errors (Safe to retry with backoff): 500 Internal Server Error, 502 Bad Gateway, 503 Service Unavailable, and 504 Gateway Timeout."
+
+18. How do you implement Kafka in Spring Boot?
+"I add the spring-kafka dependency and configure bootstrap-servers, acks=all on the producer for durability, JsonSerializer/JsonDeserializer with trusted packages, and a group-id on the consumer. On the producer side, I inject KafkaTemplate<String, Event> and always pass a partition key—such as orderId—so related events land on the same partition and preserve strict ordering. On the consumer side, I annotate a handler method with @KafkaListener(topics = "orders", groupId = "billing-group") and scale throughput by matching the number of consumer pods to the topic's partition count.
+
+19. What if the consumer is not down, it's running fine, but it failed to consume/process a specific message?
+If auto-commit is left enabled or we retry infinitely on the main thread, a bad message—called a poison pill—will either be silently skipped (causing data loss) or block the entire partition and trigger a Consumer Group Rebalance storm when max.poll.interval.ms expires. In production, I solve this in four steps:
+1. Disable auto-commit (enable-auto-commit: false) and use manual record acknowledgment.
+2. Use Non-Blocking Retries (@RetryableTopic) so transient errors (like a temporary DB lock) are published to separate backoff retry topics (orders-retry-1s, orders-retry-5s), leaving the main partition unblocked for healthy traffic.
+3. Route non-retryable exceptions (like corrupt JSON) or exhausted retries to a Dead Letter Topic (orders.DLT) with the original
+   exception stack trace in the headers, commit the main offset, and trigger an alert for manual inspection and replay.
+4. Ensure the consumer logic is idempotent (checking a unique eventId in Redis or the DB) so retries never cause duplicate processing."
+
+20. From the UI, a user uploads files—how can you store them in AWS S3?
+I avoid streaming large files through my Spring Boot pods because buffering a 200 MB upload consumes pod memory, risks OutOfMemory errors, and doubles network bandwidth costs. Instead, I use the S3 Presigned URL pattern:
+1. The UI sends a lightweight metadata request (POST /files/presigned-url) to my microservice.
+2. My service checks user permissions, generates a UUID object key, and uses the AWS SDK S3Presigner—authenticated via an IAM Role/IRSA, never hardcoded keys—to generate a short-lived Presigned PUT URL restricted to a specific Content-Type and file size limit.
+3. The UI uploads the file directly to S3 over HTTPS.
+4. To handle cases where the user's browser closes before notifying our backend, I configure S3 Event Notifications to send an event to Amazon SQS, triggering a worker service to verify/scan the file, mark its database record as UPLOADED, and clean up abandoned files using S3 Lifecycle rules."
+
+21. Do you know what AWS services provide service-to-service communication?
+Yes—I pick the AWS service based on whether the communication needs to be synchronous, queued, pub/sub, or orchestrated:
+• Amazon SQS: Point-to-point asynchronous message queuing for decoupling microservices and buffering traffic spikes.
+• Amazon SNS: Pub/sub fan-out messaging—often paired in an SNS → SQS architecture when one event must trigger multiple independent microservices reliably.
+• Amazon EventBridge: A serverless event bus for event-driven architectures with content-based filtering and routing across microservices and SaaS tools.
+• Amazon MSK: Managed Apache Kafka for high-throughput, ordered event streaming and replayability.
+• Amazon ECS Service Connect / AWS App Mesh: Service discovery and service mesh capabilities for synchronous HTTP/gRPC traffic management, retries, and mTLS.
+• AWS Step Functions: State-machine orchestration when a business workflow requires coordinating multiple microservices sequentially (such as implementing the Saga pattern).
+
