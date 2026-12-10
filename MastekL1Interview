@@ -105,3 +105,9 @@ Yes—I pick the AWS service based on whether the communication needs to be sync
 • Amazon ECS Service Connect / AWS App Mesh: Service discovery and service mesh capabilities for synchronous HTTP/gRPC traffic management, retries, and mTLS.
 • AWS Step Functions: State-machine orchestration when a business workflow requires coordinating multiple microservices sequentially (such as implementing the Saga pattern).
 
+22. how do you document you api data to share with others?
+I document APIs using the OpenAPI (Swagger) specification so the documentation lives alongside the codebase and stays in sync automatically. I make sure every endpoint clearly defines authentication headers, request/response JSON schemas with realistic examples, and both success and error status codes (200, 201, 400, 409). To share it with frontend and QA teams, I host an interactive Swagger UI portal and provide a synced Postman Collection with pre-configured environments so they can test endpoints immediately.
+
+23. how do you differentiate createuser send by get or post ?
+Technically, we can differentiate them by looking at the HTTP method line, whether the user data is passed in the URL query string versus a JSON request body with Content-Type headers, and whether sensitive data appears in server access logs.
+However, architecturally, using GET for createUser is an anti-pattern and a security risk. GET is defined by the HTTP specification as a safe, read-only, idempotent method. Using GET to mutate state means browser pre-fetching, link scanners, or accidental page refreshes could silently create duplicate users, while also leaking sensitive user data like passwords into URL logs. Creating a user should always use POST (ideally returning 201 Created).
