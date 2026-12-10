@@ -1,0 +1,29 @@
+1. How does HashMap work internally?
+"Internally, a HashMap stores key-value pairs in an array of buckets, which starts with a default capacity of 16 and a load factor of 0.75. When we call put(), it computes the key’s hashCode() to determine the exact bucket index. If a hash collision occurs and multiple keys land in the same bucket, they are stored as a LinkedList—and in Java 8, once a bucket reaches 8 nodes, it automatically converts into a balanced Red-Black Tree to keep lookup performance at O(log n). Finally, when the map reaches 75% capacity, it doubles in size and rehashes all existing entries."
+
+2. What is the difference between volatile and synchronized?
+"The main difference is that volatile only guarantees memory visibility, whereas synchronized guarantees both visibility and atomicity. When a variable is declared volatile, every read and write goes directly to main memory rather than a thread's local CPU cache, making it ideal for simple status flags. In contrast, synchronized locks a method or block so only one thread can execute it at a time, which is necessary when multiple threads are modifying shared state or performing compound operations like incrementing a counter."
+
+3. What is ThreadPoolExecutor?
+"ThreadPoolExecutor is a core class in Java's concurrency package that manages a pool of reusable worker threads to execute asynchronous tasks efficiently. Instead of paying the performance cost of creating and destroying a new thread for every request, it maintains a core set of threads, places extra tasks into a blocking queue, and scales up to a maximum pool size during traffic spikes. It also lets us define a RejectedExecutionHandler to gracefully handle overflow when both the queue and the thread pool are completely full."
+
+4. What are the different Spring bean scopes?
+Spring provides six standard bean scopes to control the lifecycle of an object. The default is singleton, which creates a single shared instance per Spring container, while prototype creates a brand-new instance every time the bean is requested. For web-aware applications, Spring also offers four additional scopes: request, which creates one bean per HTTP request; session, which ties a bean to a user's HTTP session; application, which scopes it to the ServletContext; and websocket, which scopes it to a WebSocket lifecycle.
+
+5. What is the Saga pattern in microservices?
+The Saga pattern is a way to maintain data consistency across multiple microservices without relying on heavy two-phase commits. Instead of one big distributed transaction, a Saga breaks the workflow into a sequence of local transactions—where each service updates its own database and triggers the next step. If any step fails, the Saga executes compensating transactions in reverse order to undo the previous changes. It can be implemented either through Choreography, where services communicate via events, or Orchestration, where a central coordinator manages the workflow
+
+6. What is the difference between optimistic locking and pessimistic locking?
+"Optimistic locking assumes that data conflicts are rare, so it does not lock the database record while a user is reading it. Instead, it uses a version column—like @Version in JPA—and verifies during the update that the version hasn't changed; if another transaction modified the row first, it throws an OptimisticLockException. Pessimistic locking, on the other hand, assumes conflicts are very likely, so it immediately locks the database row upon reading using SELECT FOR UPDATE, forcing other transactions to wait until the lock is released. Optimistic locking works best for read-heavy applications, while pessimistic locking is safer for write-heavy systems with high contention."
+
+7. Suppose Service A calls Service B, and Service B is down. How do you handle that?
+"To prevent a failure in Service B from cascading and taking down Service A, I would implement a Circuit Breaker using a library like Resilience4j. Once failures cross a certain threshold, the circuit opens and immediately routes traffic to a fallback method—returning cached data or a graceful default response—instead of letting threads hang on network timeouts. I would also configure strict connection timeouts, retries with exponential backoff for brief network glitches, and, if the operation doesn't require an immediate response, push the requests to a message queue like Kafka so they can be processed once Service B recovers."
+
+8. How do you find duplicates in List<Integer> numbers = Arrays.asList(1, 2, 3, 2, 4, 3, 5, 2);?
+The cleanest and fastest way to solve this in O(n) time is by using a HashSet inside a Java 8 stream. Since Set.add() returns false whenever an element already exists in the set, I can filter for !seen.add(n) and collect the results into a Set so each duplicate appears only once."
+
+Set<Integer> seen = new HashSet<>();
+Set<Integer> duplicates = numbers.stream()
+    .filter(n -> !seen.add(n))
+    .collect(Collectors.toSet());
+
